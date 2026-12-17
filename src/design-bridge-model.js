@@ -30,6 +30,7 @@ export function designModels() {
     requestFrom: { type: String, default: 'Sales Team' },
     requestedBy: { type: String, default: '' },
     requestedByUser: { type: String, default: '' },
+    requestedByUserId: { type: String, default: '', index: true },   // stable owner id (team members see only their own)
     // Original project linkage (kept across portals).
     salesProjectId: { type: String, default: '' },
     handoverRef: { type: String, default: '' },

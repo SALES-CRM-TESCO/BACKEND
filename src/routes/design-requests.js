@@ -6,6 +6,14 @@ import { Router } from 'express';
 import { requireAuth } from '../auth.js';
 import { clean, ah } from '../utils.js';
 import { designModels, nextDesignReqId } from '../design-bridge-model.js';
+import { ROLES } from '../config.js';
+
+const isHead = (u) => u.role === ROLES.HEAD;
+// A team member sees only their own requests; match by stable owner id, with a name fallback for
+// legacy rows that predate the id. The Head sees everything. Enforced at the DB query level so it
+// cannot be bypassed by editing an id in the URL.
+const mine = (u) => ({ $or: [{ requestedByUserId: u._id }, { requestedByUserId: { $in: [null, ''] }, requestedByUser: u.name }] });
+const scope = (u) => (isHead(u) ? {} : mine(u));
 
 const r = Router();
 r.use(requireAuth);
@@ -41,7 +49,7 @@ r.post('/notifications/read-all', ah(async (req, res) => {
 
 // ---- List Sales-origin design requests (role-based: Sales sees only its own source) ----
 r.get('/', ah(async (req, res) => {
-  const q = { source: SOURCE };
+  const q = { source: SOURCE, ...scope(req.user) };
   if (req.query.status) q.status = req.query.status;
   const docs = await D.DesignRequest.find(q).sort({ createdAt: -1 }).limit(500).lean();
   res.json({ requests: docs });
@@ -49,7 +57,7 @@ r.get('/', ah(async (req, res) => {
 
 // ---- One request (status + approved files) ----
 r.get('/:id', ah(async (req, res) => {
-  const doc = await D.DesignRequest.findOne({ id: req.params.id, source: SOURCE }).lean();
+  const doc = await D.DesignRequest.findOne({ id: req.params.id, source: SOURCE, ...scope(req.user) }).lean();
   if (!doc) return res.status(404).json({ error: 'Request not found' });
   res.json({ request: doc });
 }));
@@ -70,7 +78,7 @@ r.post('/', ah(async (req, res) => {
         projectName, customerName: clean(b.customerName), projectType: clean(b.projectType) || 'PEB',
         service: clean(b.service), requirement, description: clean(b.description),
         priority: clean(b.priority) || 'Medium', dueDate: clean(b.dueDate), location: clean(b.location),
-        requestFrom: 'Sales Team', requestedBy: `${req.user.name} (${PORTAL})`, requestedByUser: req.user.name,
+        requestFrom: 'Sales Team', requestedBy: `${req.user.name} (${PORTAL})`, requestedByUser: req.user.name, requestedByUserId: req.user._id,
         salesProjectId: clean(b.salesProjectId), handoverRef: clean(b.handoverRef),
         history: [{ title: `Design request raised from ${PORTAL}`, time: nowStr(), desc: `${projectName}${b.handoverRef ? ' (' + clean(b.handoverRef) + ')' : ''} — ${requirement || clean(b.description)}` }],
       });
@@ -92,7 +100,7 @@ r.post('/', ah(async (req, res) => {
 
 // ---- Upload a supporting file (base64) → design_files, linked to the request ----
 r.post('/:id/attachments', ah(async (req, res) => {
-  const doc0 = await D.DesignRequest.findOne({ id: req.params.id, source: SOURCE });
+  const doc0 = await D.DesignRequest.findOne({ id: req.params.id, source: SOURCE, ...scope(req.user) });
   if (!doc0) return res.status(404).json({ error: 'Request not found' });
   const { name, type, size, dataBase64 } = req.body || {};
   if (!dataBase64) return res.status(400).json({ error: 'No file data received' });
@@ -104,7 +112,7 @@ r.post('/:id/attachments', ah(async (req, res) => {
   const f = await D.DesignFile.create({ entity: 'request', entityId: req.params.id, name: name || 'file', type: type || 'application/octet-stream', size: size || buf.length, uploadedBy: req.user.name, data: buf });
   const sizeStr = size ? (Math.round((size / 1024 / 1024) * 10) / 10) + ' MB' : '';
   const doc = await D.DesignRequest.findOneAndUpdate(
-    { id: req.params.id, source: SOURCE },
+    { id: req.params.id, source: SOURCE, ...scope(req.user) },
     { $push: { attachments: { name: name || 'file', size: sizeStr, type: type || '', fileId: String(f._id) } } },
     { new: true }
   );

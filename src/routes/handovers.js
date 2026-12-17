@@ -3,7 +3,7 @@ import multer from 'multer';
 import mongoose from 'mongoose';
 import { Handover, HandoverActivity, fileBucket } from '../db.js';
 import { ROLES } from '../config.js';
-import { requireAuth, actorOf } from '../auth.js';
+import { requireAuth, requireHead, actorOf } from '../auth.js';
 import { clean, ah, attachmentAllowed } from '../utils.js';
 import { nextHandoverRef, logActivity, HANDOVER_STATUSES } from '../handover-model.js';
 import { HO } from '../db.js';
@@ -95,7 +95,7 @@ r.get('/', ah(async (req, res) => {
 }));
 
 // ---- Create (Draft) ----
-r.post('/', ah(async (req, res) => {
+r.post('/', requireHead, ah(async (req, res) => {
   const doc = readBody(req.body);
   const h = await Handover.create({ ...doc, status: 'Draft', createdBy: actorOf(req.user), lastActor: actorOf(req.user) });
   await logActivity(HO, h, { type: 'created', message: 'Handover draft created', by: actorOf(req.user) });
@@ -112,7 +112,7 @@ r.get('/:id', ah(async (req, res) => {
 }));
 
 // ---- Update (Draft / Changes Requested, and corrections after Submitted) ----
-r.put('/:id', ah(async (req, res) => {
+r.put('/:id', requireHead, ah(async (req, res) => {
   const h = await Handover.findById(req.params.id);
   if (!h) return res.status(404).json({ error: 'Handover not found' });
   if (!owns(h, req.user)) return res.status(403).json({ error: 'You can only edit your own handovers' });
@@ -129,7 +129,7 @@ r.put('/:id', ah(async (req, res) => {
 }));
 
 // ---- Submit / Resubmit ----
-r.post('/:id/submit', ah(async (req, res) => {
+r.post('/:id/submit', requireHead, ah(async (req, res) => {
   const h = await Handover.findById(req.params.id);
   if (!h) return res.status(404).json({ error: 'Handover not found' });
   if (!owns(h, req.user)) return res.status(403).json({ error: 'You can only submit your own handovers' });
@@ -152,7 +152,7 @@ r.post('/:id/submit', ah(async (req, res) => {
 }));
 
 // ---- Delete a draft ----
-r.delete('/:id', ah(async (req, res) => {
+r.delete('/:id', requireHead, ah(async (req, res) => {
   const h = await Handover.findById(req.params.id);
   if (!h) return res.status(404).json({ error: 'Handover not found' });
   if (!owns(h, req.user)) return res.status(403).json({ error: 'You can only delete your own handovers' });
